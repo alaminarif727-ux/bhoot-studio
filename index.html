@@ -270,12 +270,12 @@ body{padding:18px 18px 30px}
   <aside class="desktop-nav">
     <div class="sidebar-brand">
       <div style="width:32px;height:32px;border-radius:10px;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;">⚡</div>
-      <div><div style="font-size:13.5px;font-weight:800;">BHOOT ENGINE</div><div style="font-size:11px;color:var(--muted);">10x GitHub Cloud</div></div>
+      <div><div style="font-size:13.5px;font-weight:800;">BHOOT ENGINE</div><div style="font-size:11px;color:var(--muted);">20x GitHub Cloud</div></div>
     </div>
     <button class="dnav-btn active" id="dnavStudio" onclick="navigateTo('studio')">▶ Studio</button>
     <button class="dnav-btn" id="dnavVideos" onclick="navigateTo('videos')">🎬 Videos</button>
     <button class="dnav-btn" id="dnavHistory" onclick="navigateTo('history')">🕒 History</button>
-    <div class="sidebar-note">1-Min Preview &bull; 10x Parallel Engines &bull; Auto Release</div>
+    <div class="sidebar-note">1-Min Preview &bull; 20x Parallel Engines &bull; Auto Release</div>
   </aside>
 
   <div style="flex:1;min-width:0;">
@@ -317,7 +317,7 @@ body{padding:18px 18px 30px}
                 <div class="ctrl">
                   <label class="field-label" for="selMode">Render Mode</label>
                   <select class="custom-select" id="selMode">
-                    <option value="full">Auto 10x Full (Long + Short)</option>
+                    <option value="full">Auto 20x Full (Long)</option>
                     <option value="preview">1-Min Fast Preview Only</option>
                   </select>
                 </div>
@@ -646,7 +646,7 @@ function requestStart(){
       <div class="meta-row"><span>Zip:</span><strong>${escapeHtml(picked.zip.name)}</strong></div>
       <div class="meta-row"><span>Audio:</span><strong>${escapeHtml(picked.audio.name)}</strong></div>
       <div class="meta-row"><span>SRT:</span><strong>${picked.srt?escapeHtml(picked.srt.name):'Inside ZIP'}</strong></div>
-      <div class="meta-row"><span>Mode:</span><strong>${mode==='full'?'10x Parallel Full (Long + Short)':'1-Min Fast Preview'}</strong></div>
+      <div class="meta-row"><span>Mode:</span><strong>${mode==='full'?'20x Parallel Full (Long)':'1-Min Fast Preview'}</strong></div>
     </div>`,
     confirmText:'Upload & Start',
     onConfirm:()=>{ closeModal(); doUploadAndStart(mode); }
@@ -664,12 +664,13 @@ async function doUploadAndStart(mode){
     const commit=await gh(`${base}/git/commits/${headSha}`), treeSha=commit.tree.sha;
 
     const treeItems=[];
-    if($('selClean').value==='yes'){
-      const oldTree=await gh(`${base}/git/trees/${treeSha}?recursive=1`);
-      for(const it of oldTree.tree){
-        if(it.type==='blob' && it.path.startsWith('inputs/') && it.path!=='inputs/.gitkeep'){
-          treeItems.push({path:it.path,mode:'100644',type:'blob',sha:null});
-        }
+    /* old voice/SRT/JSON are always removed: a leftover voice.m4a or story.json must never mix into a new video */
+    const cleanAll=$('selClean').value==='yes';
+    const oldTree=await gh(`${base}/git/trees/${treeSha}?recursive=1`);
+    for(const it of oldTree.tree){
+      if(it.type!=='blob' || !it.path.startsWith('inputs/') || it.path==='inputs/.gitkeep') continue;
+      if(cleanAll || /^inputs\/(voice\.|story\.(srt|json)$)/.test(it.path)){
+        treeItems.push({path:it.path,mode:'100644',type:'blob',sha:null});
       }
     }
 
@@ -709,16 +710,16 @@ async function doUploadAndStart(mode){
 
 function requestDispatchFull(){
   openModal({
-    title:'Re-Run 10x Full Video?',
-    bodyHtml:'আগের আপলোড করা ফাইল দিয়েই ১০ ইঞ্জিনে Full Video + Short বানাবে?',
-    confirmText:'Launch 10x Engines',
+    title:'Re-Run 20x Full Video?',
+    bodyHtml:'আগের আপলোড করা ফাইল দিয়েই ২০ ইঞ্জিনে Full Video বানাবে?',
+    confirmText:'Launch 20x Engines',
     onConfirm:async()=>{
       closeModal();
       try{
         const {base}=mustCfg(), r=await gh(base), br=r.default_branch||'main';
         await gh(`${base}/actions/workflows/preview.yml/dispatches`,{method:'POST',body:JSON.stringify({ref:br,inputs:{mode:'full'}})});
-        addLog('info','Dispatched 10x Parallel Full render.');
-        showToast('১০ ইঞ্জিনে রেন্ডার শুরু হয়েছে!','success');
+        addLog('info','Dispatched 20x Parallel Full render.');
+        showToast('২০ ইঞ্জিনে রেন্ডার শুরু হয়েছে!','success');
         setTimeout(syncLive,2000);
       }catch(e){ showToast(e.message,'error'); }
     }
@@ -819,7 +820,7 @@ async function syncLive(){
       state='running'; nextMs=4500;
       if(!prep||prep.status!=='completed'){ pct=10; label='Preparing & Sound Check...'; }
       else if(rTotal && rDone<rTotal){ pct=Math.round(15+(rDone/rTotal)*70); label=`Rendering (${rDone}/${rTotal} Engines)...`; }
-      else if(fin && fin.status!=='completed'){ pct=90; label='Joining, QA & Short...'; }
+      else if(fin && fin.status!=='completed'){ pct=90; label='Joining & QA...'; }
       else { pct=95; label='Finishing...'; }
     }else if(latest.conclusion==='success'){
       state='ok'; pct=100; label='Completed';
@@ -994,7 +995,9 @@ function renderHistory(){
   });
 }
 async function rerunJob(id,num){
-  try{ const {base}=mustCfg(); await gh(`${base}/actions/runs/${id}/rerun`,{method:'POST'}); showToast(`#${num} আবার চালু হয়েছে!`,'success'); syncLive(); }
+  try{ const {base}=mustCfg(); const run=allRuns.find(r=>r.id===id);
+    const what=(run && run.conclusion!=='success')?'rerun-failed-jobs':'rerun';   /* keep finished engines' work */
+    await gh(`${base}/actions/runs/${id}/${what}`,{method:'POST'}); showToast(`#${num} আবার চালু হয়েছে!`,'success'); syncLive(); }
   catch(e){ showToast(e.message,'error'); }
 }
 function confirmDeleteRun(id,num){
